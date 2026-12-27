@@ -21,7 +21,6 @@
 package membership
 
 import (
-	"context"
 	"fmt"
 	"slices"
 	"sort"
@@ -53,7 +52,8 @@ const (
 	replicaPoints          = 100
 )
 
-// PeerProvider is used to retrieve membership information from provider
+// PeerProvider supplies membership information to all rings. MultiringResolver
+// starts the shared provider before starting the rings and stops it once all rings have stopped.
 type PeerProvider interface {
 	common.DaemonV2
 
@@ -142,7 +142,7 @@ func (r *Ring) Start() {
 	go r.refreshRingWorker()
 }
 
-// Stop stops the resolver
+// Stop stops the ring without stopping the shared peer provider.
 func (r *Ring) Stop() {
 	if !atomic.CompareAndSwapInt32(
 		&r.status,
@@ -155,9 +155,6 @@ func (r *Ring) Stop() {
 	r.logger.Info("Stopping hashring", tag.ComponentHashring)
 	defer r.logger.Info("Stopped hashring", tag.ComponentHashring)
 
-	if err := r.peerProvider.Stop(context.Background()); err != nil {
-		r.logger.Error("failed to stop peer provider", tag.Error(err))
-	}
 	r.value.Store(emptyHashring())
 
 	r.subscribers.Lock()

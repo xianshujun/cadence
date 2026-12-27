@@ -23,6 +23,7 @@
 package membership
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -37,7 +38,7 @@ import (
 
 var testServices = []string{"test-worker", "test-services"}
 
-func TestSubscribeIsCalledOnPeerProvider(t *testing.T) {
+func TestResolverPeerProviderLifecycle(t *testing.T) {
 	r, pp := newTestResolver(t)
 	_, err := r.getRing("test-worker")
 	assert.NoError(t, err)
@@ -46,8 +47,18 @@ func TestSubscribeIsCalledOnPeerProvider(t *testing.T) {
 	pp.EXPECT().Start(gomock.Any()).Times(1).Return(nil)
 	pp.EXPECT().Subscribe(gomock.Any(), gomock.Any()).Times(len(testServices))
 	pp.EXPECT().GetMembers(gomock.Any()).Times(len(testServices))
+	pp.EXPECT().Stop(gomock.Any()).Times(1).Do(func(context.Context) {
+		for service, ring := range r.rings {
+			select {
+			case <-ring.(*Ring).shutdownCh:
+			default:
+				assert.Failf(t, "peer provider stopped too early", "ring %q is still running", service)
+			}
+		}
+	})
 
 	r.Start()
+	r.Stop()
 }
 
 func TestNewCreatesAllRings(t *testing.T) {
